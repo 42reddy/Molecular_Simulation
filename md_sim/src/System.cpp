@@ -472,24 +472,8 @@ void System::compute_forces() {
     reset_forces();
 
     // Rebuild neighbor list if needed
-    static int build_count = 0;
-    static int compute_count = 0;
-
     if (neighbor_list_obj->needs_rebuild(*this)) {
         neighbor_list_obj->build(*this);
-        build_count++;
-    }
-    compute_count++;
-
-    // Debug: print neighbor list stats every 100 compute calls
-    if (compute_count % 100 == 0) {
-        int total_neighbors = 0;
-        for (int i = 0; i < params::n_particles; ++i) {
-            total_neighbors += neighbor_list[i].size();
-        }
-        std::cerr << "[NLIST] Step " << compute_count << ": builds=" << build_count
-                  << ", avg_neighbors=" << (total_neighbors / 2.0 / params::n_particles)
-                  << ", total_pairs=" << (total_neighbors / 2) << "\n";
     }
 
     double E_lj = 0.0;
