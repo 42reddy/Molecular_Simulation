@@ -14,6 +14,11 @@ Vector3 minimum_image(Vector3 dr, double box);
 System::System() {
     particles.resize(params::n_particles);
     neighbor_list.resize(params::n_particles);
+    neighbor_list_obj = new NeighborList();
+}
+
+System::~System() {
+    delete neighbor_list_obj;
 }
 
 void System::initialize_water() {
@@ -466,6 +471,27 @@ void System::compute_forces() {
 
     reset_forces();
 
+    // Rebuild neighbor list if needed
+    static int build_count = 0;
+    static int compute_count = 0;
+
+    if (neighbor_list_obj->needs_rebuild(*this)) {
+        neighbor_list_obj->build(*this);
+        build_count++;
+    }
+    compute_count++;
+
+    // Debug: print neighbor list stats every 100 compute calls
+    if (compute_count % 100 == 0) {
+        int total_neighbors = 0;
+        for (int i = 0; i < params::n_particles; ++i) {
+            total_neighbors += neighbor_list[i].size();
+        }
+        std::cerr << "[NLIST] Step " << compute_count << ": builds=" << build_count
+                  << ", avg_neighbors=" << (total_neighbors / 2.0 / params::n_particles)
+                  << ", total_pairs=" << (total_neighbors / 2) << "\n";
+    }
+
     double E_lj = 0.0;
     double E_coulomb_real = 0.0;
     double E_bond = 0.0;
@@ -480,15 +506,18 @@ void System::compute_forces() {
     //   0.0 -> excluded
     //   0.5 -> 1-4
     //   1.0 -> normal
+    //
+    // Uses neighbor list to reduce computation from O(N^2) to ~O(N)
     // ============================================================
 
-    for (int i = 0;
-         i < params::n_particles;
-         ++i) {
+    for (int i = 0; i < params::n_particles; ++i) {
 
-        for (int j = i + 1;
-             j < params::n_particles;
-             ++j) {
+        for (int j : neighbor_list[i]) {
+
+            // Only compute each pair once (avoid double counting)
+            if (j <= i) {
+                continue;
+            }
 
             const double scale = scaling[i][j];
 

@@ -8,7 +8,7 @@ namespace params {
     constexpr int n_particles = n_molecules * atoms_per_molecule;
 
     constexpr double dt = 0.025;  // Timestep (fs) - test larger value
-    constexpr int n_steps = 2e5;  // 10 ps test run
+    constexpr int n_steps = 2e3;  // 10 ps test run
     constexpr int n_save = 10;  // Save trajectory every 0.1 ps
 
     // Box

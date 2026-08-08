@@ -16,6 +16,8 @@ struct Particle {
     Particle() = default;
 };
 
+class NeighborList;
+
 class System {
 public:
     std::vector<Particle> particles;
@@ -30,6 +32,7 @@ public:
     double T_inst = 0;
 
     System();
+    ~System();
 
     void initialize_water();
     void apply_periodic_bc();
@@ -48,6 +51,9 @@ public:
     }
 
     void print_bond_angle_diagnostics() const;
+
+private:
+    NeighborList* neighbor_list_obj = nullptr;
 };
 
 #endif
