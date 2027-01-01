@@ -16,10 +16,17 @@ struct Particle {
     Particle() = default;
 };
 
+// Dihedral i-j-k-l with V = v2/2 (1 - cos 2 phi)
+struct Torsion {
+    int i, j, k, l;
+    double v2;
+};
+
 class NeighborList;
 
 class System {
 public:
+    std::vector<Torsion> torsions;  // proper and improper
     std::vector<Particle> particles;
     std::vector<std::vector<int>> bonds;     // C-C and C-H bonds
     std::vector<std::vector<int>> angles;    // C-C-C and C-C-H angles
@@ -33,6 +40,7 @@ public:
 
     System();
     ~System();
+    void build_torsions();
 
     void initialize_water();
     void apply_periodic_bc();

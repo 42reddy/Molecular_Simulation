@@ -3,44 +3,44 @@
 
 #include "System.h"
 #include "Vector3.h"
+#include <vector>
 
 // Ewald summation for long-range Coulomb interactions
 //
-// The Coulomb interaction is split into:
-// V_C(r) = V_short(r) + V_long(r)
-// where V_short decays rapidly and V_long is evaluated in reciprocal space
+// The pair interaction k_e q_i q_j / r is split into
+//   erfc(alpha r)/r   short ranged, summed in real space (System::compute_forces)
+//   erf(alpha r)/r    smooth, summed here in reciprocal space
+// plus two corrections, also applied here:
+//   self energy       each charge's interaction with its own screening cloud
+//   scaled pairs      the reciprocal sum includes every pair at full strength, so for
+//                     excluded (1-2, 1-3) and scaled (1-4) pairs the surplus
+//                     (1 - scale) erf(alpha r)/r is subtracted again
 //
-// You need to implement:
-// 1. Real space summation (short-range, within cutoff)
-// 2. Reciprocal space summation (long-range, via Fourier)
-// 3. Self-interaction correction
-// 4. Boundary correction term
-//
-// Reference: Frenkel & Smit "Understanding MD Simulations", Chapter 12
-// Or: Allen & Tildesley "Computer Simulation of Liquids", Chapter 2
+// The k = 0 term is dropped (conducting boundary; the system is neutral).
+// Reference: Frenkel & Smit, "Understanding Molecular Simulation", chapter 12.
 
 class Ewald {
 public:
-    Ewald(double alpha, double k_max, double box_size);
+    Ewald(double alpha, int k_max, double box_size);
 
-    // Compute total energy and forces with Ewald summation
+    // Add reciprocal-space, self and scaled-pair terms to sys forces and energy.
+    // Call after System::compute_forces().
     void compute_forces(System& sys);
 
-    // Compute just the energy (for energy conservation check)
-    double compute_energy(const System& sys);
-
 private:
-    double alpha;      // Ewald damping parameter
-    int k_max;         // Maximum reciprocal lattice vector
-    double box_size;
+    struct KVector {
+        int nx, ny, nz;
+        double weight;  // exp(-k^2 / 4 alpha^2) / k^2
+    };
 
-    // Helper methods
-    void real_space(System& sys);
+    double alpha;
+    int k_max;
+    double box_size;
+    std::vector<KVector> k_vectors;  // one of each +k / -k pair
+
     void reciprocal_space(System& sys);
     void self_energy(System& sys);
-
-    // TODO: Add any intermediate arrays/storage you need
-    // (e.g., structure factor, k-vectors, etc.)
+    void scaled_pair_correction(System& sys);
 };
 
 #endif

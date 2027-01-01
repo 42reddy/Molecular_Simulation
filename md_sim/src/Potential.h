@@ -42,4 +42,12 @@ std::tuple<Vector3, Vector3, double> potential_angle_forces(
     bool is_ccc_angle
 );
 
+// Torsion i-j-k-l, V = v2/2 (1 - cos 2 phi)
+// F = r_i - r_j, G = r_j - r_k, H = r_l - r_k (minimum image)
+// Returns V and writes the forces on the four atoms.
+double potential_torsion(
+    const Vector3& F, const Vector3& G, const Vector3& H, double v2,
+    Vector3& f_i, Vector3& f_j, Vector3& f_k, Vector3& f_l
+);
+
 #endif

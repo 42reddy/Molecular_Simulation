@@ -46,24 +46,6 @@ std::tuple<Vector3, double> potential_lj(
     return {f, V};
 }
 
-// Complementary error function approximation
-static inline double erfc_approx(double x) {
-    // Abramowitz-Stegun approximation.
-    // This function is only called with x >= 0.
-
-    constexpr double a1 = 0.254829592;
-    constexpr double a2 = -0.284496736;
-    constexpr double a3 = 1.421413741;
-    constexpr double a4 = -1.453152027;
-    constexpr double a5 = 1.061405429;
-    constexpr double p  = 0.3275911;
-
-    const double t = 1.0 / (1.0 + p * x);
-
-    return 1.0 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * std::exp(-x * x);
-}
-
-
 double potential_coulomb_ewald(
     const Particle& p1,
     const Particle& p2,
@@ -84,7 +66,7 @@ double potential_coulomb_ewald(
     const double alpha_r = alpha * r;
 
     const double erfc_val =
-        erfc_approx(alpha_r);
+        std::erfc(alpha_r);
 
     return params::k_e *
            q_prod *
@@ -123,7 +105,7 @@ Vector3 coulomb_force_ewald(
     const double q_prod = p1.q * p2.q;
 
     const double alpha_r = alpha * r;
-    const double erfc_val = erfc_approx(alpha_r);
+    const double erfc_val = std::erfc(alpha_r);
     const double exp_val = std::exp(-alpha_r * alpha_r);
 
     const double dV_dr =
@@ -184,6 +166,48 @@ std::tuple<Vector3, double> potential_bond(
     return {
         f, V
     };
+}
+
+
+// Analytic gradient of the dihedral angle after Blondel & Karplus,
+// J. Comput. Chem. 17, 1132 (1996); free of the singularity at phi = 0 or 180.
+double potential_torsion(
+    const Vector3& F,
+    const Vector3& G,
+    const Vector3& H,
+    double v2,
+    Vector3& f_i,
+    Vector3& f_j,
+    Vector3& f_k,
+    Vector3& f_l
+) {
+    const Vector3 A = F.cross(G);
+    const Vector3 B = H.cross(G);
+    const double A2 = A.norm2();
+    const double B2 = B.norm2();
+    const double g = G.norm();
+
+    if (A2 < 1e-12 || B2 < 1e-12 || g < 1e-12) {
+        f_i = f_j = f_k = f_l = Vector3(0, 0, 0);
+        return 0.0;
+    }
+
+    const double phi = std::atan2(B.cross(A).dot(G) / g, A.dot(B));
+    const double dV_dphi = v2 * std::sin(2.0 * phi);
+
+    // dphi/dr for each atom
+    const Vector3 d_i = A * (-g / A2);
+    const Vector3 d_l = B * (g / B2);
+    const Vector3 cross_term = A * (F.dot(G) / (A2 * g)) - B * (H.dot(G) / (B2 * g));
+    const Vector3 d_j = -d_i + cross_term;
+    const Vector3 d_k = -d_l - cross_term;
+
+    f_i = d_i * (-dV_dphi);
+    f_j = d_j * (-dV_dphi);
+    f_k = d_k * (-dV_dphi);
+    f_l = d_l * (-dV_dphi);
+
+    return 0.5 * v2 * (1.0 - std::cos(2.0 * phi));
 }
 
 
@@ -264,16 +288,18 @@ potential_angle_forces(
     // ------------------------------------------------------------
     // Forces
     //
-    // F_i = dV/dtheta *
-    //       perp_i / (rij_norm * sin(theta))
+    // |perp_i| = |rkj| sin(theta) and |perp_k| = |rij| sin(theta), and
+    // |d theta / d r_i| = 1 / |rij|, so both forces carry 1 / (|rij| |rkj|):
     //
-    // F_k = dV/dtheta *
-    //       perp_k / (rkj_norm * sin(theta))
+    // F_i = dV/dtheta * perp_i / (rij_norm * rkj_norm * sin(theta))
+    // F_k = dV/dtheta * perp_k / (rij_norm * rkj_norm * sin(theta))
     // ------------------------------------------------------------
 
-    Vector3 f_i = perp_i * (dV_dtheta / (rij_norm * sin_theta));
+    const double force_scale = dV_dtheta / (rij_norm * rkj_norm * sin_theta);
 
-    Vector3 f_k = perp_k * (dV_dtheta / (rkj_norm * sin_theta));
+    Vector3 f_i = perp_i * force_scale;
+
+    Vector3 f_k = perp_k * force_scale;
 
     return {
         f_i, f_k, V

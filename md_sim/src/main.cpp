@@ -83,7 +83,7 @@ int main() {
     std::cout << "Box size: " << params::box_size << " Å\n";
     std::cout << "Temperature: " << params::T << " K\n";
     std::cout << "Timestep: " << params::dt << " fs\n";
-    std::cout << "Total steps: " << params::n_steps << "\n";
+    std::cout << "Steps: " << params::n_equil << " equilibration + " << params::n_steps << " production\n";
     std::cout << "Ewald alpha: " << params::ewald_alpha << ", k_max: " << params::ewald_k_max << "\n";
     std::cout << "====================================" << std::endl << std::endl;
 
@@ -106,7 +106,6 @@ int main() {
     // Initial force computation
     sys.compute_forces();
     ewald.compute_forces(sys);
-    obs.compute(sys);
 
     // Diagnostic: print initial forces
     double max_force = 0, avg_force = 0;
@@ -143,13 +142,17 @@ int main() {
              << sys.total_energy() << "\t" << sys.T_inst << "\t" << max_force << "\n";
     obs.print_trajectory(sys, traj_file);
 
-    for (int step = 1; step <= params::n_steps; step++) {
+    // The trajectory is written from the start; observables are sampled only
+    // after n_equil steps of equilibration.
+    for (int step = 1; step <= params::n_equil + params::n_steps; step++) {
         // Run BAOAB integrator step (includes Langevin thermostat dynamics)
         integrator.step(sys, params::dt, params::T, &ewald);
 
         // Save observables periodically
         if (step % params::n_save == 0) {
-            obs.compute(sys);
+            if (step > params::n_equil) {
+                obs.compute(sys);
+            }
 
             // Print energies and temperature
             if (step % (params::n_save * 10) == 0) {

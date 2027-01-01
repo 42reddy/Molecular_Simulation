@@ -21,6 +21,42 @@ System::~System() {
     delete neighbor_list_obj;
 }
 
+void System::build_torsions() {
+    std::vector<std::vector<int>> bonded(params::n_particles);
+    for (const auto& bond : bonds) {
+        bonded[bond[0]].push_back(bond[1]);
+        bonded[bond[1]].push_back(bond[0]);
+    }
+
+    torsions.clear();
+
+    // Proper torsions: i-j-k-l about every ring C-C bond j-k (24 per molecule)
+    for (const auto& bond : bonds) {
+        const int j = bond[0];
+        const int k = bond[1];
+        if (particles[j].type != 0 || particles[k].type != 0) continue;
+        for (const int i : bonded[j]) {
+            if (i == k) continue;
+            for (const int l : bonded[k]) {
+                if (l == j) continue;
+                torsions.push_back({i, j, k, l, params::V2_torsion});
+            }
+        }
+    }
+
+    // Impropers: C, C, central C, H (6 per molecule); zero when the carbon is planar
+    for (int c = 0; c < params::n_particles; ++c) {
+        if (particles[c].type != 0 || bonded[c].size() != 3) continue;
+        std::vector<int> ring;
+        int substituent = -1;
+        for (const int n : bonded[c]) {
+            if (particles[n].type == 0) ring.push_back(n);
+            else substituent = n;
+        }
+        torsions.push_back({ring[0], ring[1], c, substituent, params::V2_improper});
+    }
+}
+
 void System::initialize_water() {
     constexpr double pi = 3.14159265358979323846;
 
@@ -183,6 +219,7 @@ void System::initialize_water() {
 
     apply_periodic_bc();
     build_exclusions();
+    build_torsions();
 
     // ------------------------------------------------------------
     // Geometry validation
@@ -490,8 +527,6 @@ void System::compute_forces() {
     //   0.0 -> excluded
     //   0.5 -> 1-4
     //   1.0 -> normal
-    //
-    // Uses neighbor list to reduce computation from O(N^2) to ~O(N)
     // ============================================================
 
     for (int i = 0; i < params::n_particles; ++i) {
@@ -678,6 +713,25 @@ void System::compute_forces() {
             E_angle += e_angle;
             E_potential += e_angle;
         }
+    }
+
+
+    // ============================================================
+    // TORSIONS (proper and improper)
+    // ============================================================
+
+    for (const auto& t : torsions) {
+        const Vector3 F = minimum_image(particles[t.i].r - particles[t.j].r, params::box_size);
+        const Vector3 G = minimum_image(particles[t.j].r - particles[t.k].r, params::box_size);
+        const Vector3 H = minimum_image(particles[t.l].r - particles[t.k].r, params::box_size);
+
+        Vector3 f_i, f_j, f_k, f_l;
+        E_potential += potential_torsion(F, G, H, t.v2, f_i, f_j, f_k, f_l);
+
+        particles[t.i].f += f_i;
+        particles[t.j].f += f_j;
+        particles[t.k].f += f_k;
+        particles[t.l].f += f_l;
     }
 
 
